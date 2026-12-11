@@ -104,6 +104,7 @@
 | 字段 | 默认 | 作用 |
 |---|---|---|
 | `repos` | 空 = 你所有仓库 | 只监视这些仓库（`owner/name`）|
+| `reposRefreshMinutes` | 60 | `repos` 为空时，多久重新发现一次自己名下的仓库；0 = 只在启动时发现一次 |
 | `pollMinutes` | 15 | 轮询间隔（最小 1）|
 | `notify` | true | 关掉就只记状态、不推送 |
 | `pushTool` | 自动 | 指定推送工具；空则自动选第一个 `*_send_message` |

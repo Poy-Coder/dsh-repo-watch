@@ -38,6 +38,8 @@ export const inject = ['tools']
 export const Config = z.object({
   repos: z.array(z.string()).default([])
     .description('Repositories to watch ("owner/name"). Empty discovers every non-fork repo the token owns.'),
+  reposRefreshMinutes: z.number().default(60)
+    .description('How often to re-discover owned repositories when `repos` is empty. 0 = discover only at startup.'),
   pollMinutes: z.number().default(15).description('How often the background poll runs.'),
   notify: z.boolean().default(true).description('Send "someone is waiting" messages to the chat. Off = local state only.'),
   pushTool: z.string().default('')
@@ -71,6 +73,7 @@ const runtime = {
   me: '',
   tools: undefined,
   repos: [],
+  reposFetchedAt: 0,
   pendingQueue: [],
   latestVersion: '',
 }
@@ -253,19 +256,32 @@ async function pollOnce(ctx, config) {
     runtime.lastPollError = 'token rejected by /user'
     return { ok: false, reason: 'bad-token' }
   }
+  const now = Date.now()
+  const candidates = []
+  const failures = []
+
   let repos = Array.isArray(config?.repos) ? config.repos.filter(Boolean) : []
   if (repos.length === 0) {
-    if (runtime.repos.length === 0) runtime.repos = (await listOwnRepos(token)).items
+    // Empty `repos` means "discover my own repos". Re-discover on a schedule:
+    // a repo created after startup used to stay invisible until DSH restarted.
+    const refreshMinutes = Math.max(0, Number(config?.reposRefreshMinutes ?? 60))
+    const refreshMs = refreshMinutes * 60_000
+    const stale = refreshMs > 0 && (!runtime.reposFetchedAt || now - runtime.reposFetchedAt >= refreshMs)
+    if (runtime.repos.length === 0 || stale) {
+      const discovered = await listOwnRepos(token)
+      if (discovered.ok) {
+        runtime.repos = [...new Set([...runtime.repos, ...discovered.items])]
+        runtime.reposFetchedAt = now
+      } else if (runtime.repos.length === 0) {
+        failures.push(`repos: ${discovered.error ?? discovered.status}`)
+      }
+    }
     repos = runtime.repos
   }
 
   const state = loadState(config ?? {})
-  const now = Date.now()
   const backfill = Math.max(1, Number(config?.backfillDays ?? 30)) * 24 * 60 * 60 * 1000
   const since = state.watermark > 0 ? state.watermark : now - backfill
-
-  const candidates = []
-  const failures = []
 
   const notifications = await listNotifications(token, {})
   if (!notifications.ok) failures.push(`notifications: ${notifications.error ?? notifications.status}`)
@@ -454,6 +470,9 @@ async function flushQueue(ctx, config) {
 
 
 export function apply(ctx, config) {
+  // Remember the tool registry at activation: `repo_watch_status` otherwise
+  // claims "no channel" until the first push attempt has resolved it.
+  runtime.tools = ctx?.tools ?? (typeof ctx?.get === 'function' ? ctx.get('tools') : undefined)
   ctx.tools.register(statusTool(config))
   ctx.tools.register(digestTool(config))
   ctx.tools.register(ackTool(config))
@@ -513,6 +532,7 @@ const statusTool = (config) => ({
     const lines = [
       `待你处理：${counts.pending} · 已看过：${counts.seen} · 已完成：${counts.done}`,
       `监视仓库：${watched}`,
+      `仓库发现：${runtime.reposFetchedAt ? new Date(runtime.reposFetchedAt).toLocaleString() : '(尚未发现)'} · ${config?.repos?.length ? '手动列表' : `自动刷新 ${Math.max(0, Number(config?.reposRefreshMinutes ?? 60))} 分钟`}`,
       `推送通道：${pushTargetName(config) || '(没有 *_send_message 工具——消息进不了任何聊天)'}`,
       `排队未发：${runtime.pendingQueue.length}${runtime.pendingQueue.length > 0 && !pushTargetName(config) ? '（装上通道插件或设 pushTool 后自动补发）' : ''}`,
       `上次推送：${runtime.lastPushAt ? `${new Date(runtime.lastPushAt).toLocaleString()}（${runtime.lastPushResult || 'sent'}）` : '还没推过'}`,
