@@ -12,6 +12,7 @@ import { pushTargetName, _internals } from '../index.mjs'
 
 const { runtime } = _internals
 const withTools = (names) => ({ definitions: () => names.map((name) => ({ name })) })
+const withModernTools = (names) => ({ getAll: () => names.map((name) => ({ name })) })
 
 test('no channel plugin means no target', () => {
   runtime.tools = withTools(['repo_watch_status', 'repo_watch_digest'])
@@ -45,5 +46,16 @@ test('only tools ending in send_message are candidates', () => {
 
 test('a broken tool registry is reported as "no channel", not thrown', () => {
   runtime.tools = { definitions: () => { throw new Error('registry disposed') } }
+  assert.equal(pushTargetName({}), '')
+})
+
+test('DSH 0.3 ToolRegistry exposes entries through getAll()', () => {
+  runtime.tools = withModernTools(['repo_watch_status', 'feishu_send_message', 'wechat_send_message'])
+  assert.equal(pushTargetName({}), 'feishu_send_message')
+  assert.equal(pushTargetName({ pushTool: 'wechat_send_message' }), 'wechat_send_message')
+})
+
+test('a broken getAll() is reported as "no channel", not thrown', () => {
+  runtime.tools = { getAll: () => { throw new Error('registry unavailable') } }
   assert.equal(pushTargetName({}), '')
 })

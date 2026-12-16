@@ -32,6 +32,7 @@ DSH 宿主插件（不是 bundle 补丁），后台轮询 GitHub，只在“有�
 10. **版本检查只提醒，绝不自动更新**：`lib/update.mjs` 每天最多问一次 registry，缓存在 `<DSH_HOME>/repo-watch-update.json`，任何失败都静默；`repo_watch_status` 显示 `新版本：X 可用（当前 Y）`。自动升级会在用户使用时换掉代码，而 DSH 自己的更新路径也要求显式操作——不要加自动更新。
 11. **仓库列表会重新发现，但只增不减**：`repos` 为空时按 `reposRefreshMinutes`（默认 60，0=只在启动时发现一次）重新拉 `/user/repos` 并合并新仓库；归档/删除的仓库不会自动移出，要精确控制就显式写 `repos`。
 
+12. **工具发现与推送结果要同时认 DSH 0.2 和 0.3**：0.3 的 `ToolRegistry` 没有 `definitions()`，列表用 `getAll()`；`tools.execute()` 的结果是 `{callId, result}`，失败看 `result.isError`。只认旧 API 会让 `pushTargetName()` 返回空、`repo_watch_status` 显示「没有 *_send_message 工具」而永不推送（2026-12-15 真实事故，0.5.8 修复）。
 ## 怎么改才安全
 
 - 纯逻辑写进 `lib/`，用 `node --test` 覆盖；`index.mjs` 只做编排。

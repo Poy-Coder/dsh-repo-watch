@@ -94,10 +94,16 @@ const NO_CHANNEL_QUIET_MS = 60 * 60 * 1000
  */
 export function pushTargetName(config = {}) {
   const tools = runtime.tools
-  if (!tools?.definitions) return ''
+  if (!tools) return ''
   let names = []
   try {
-    names = tools.definitions().map((definition) => String(definition?.name ?? ''))
+    // DSH 0.3 removed `definitions()`; ToolRegistry exposes the visible entries
+    // through `getAll()`. Keep the old name for 0.2 installations.
+    if (typeof tools.getAll === 'function') {
+      names = tools.getAll().map((definition) => String(definition?.name ?? ''))
+    } else if (typeof tools.definitions === 'function') {
+      names = tools.definitions().map((definition) => String(definition?.name ?? ''))
+    }
   } catch { return '' }
   const senders = names.filter((toolName) => /_send_message$/.test(toolName))
   const preferred = String(config?.pushTool ?? '').trim()
@@ -150,7 +156,10 @@ async function pushText(ctx, config, text) {
       signal: AbortSignal.timeout(25_000),
     })
     const first = Array.isArray(batch?.results) ? batch.results[0] : undefined
-    if (first?.isError) return { ok: false, reason: `tool-error: ${target}` }
+    // 0.3 wraps the outcome as {callId, result}; older builds returned the
+    // outcome directly. Accept both so a failed send is never logged as sent.
+    const outcome = first?.result ?? first
+    if (outcome?.isError) return { ok: false, reason: `tool-error: ${target}` }
     runtime.pushesThisHour += 1
     runtime.lastPushAt = now
     // Log the delivery, not just the attempt: "why did I get no push" is only
