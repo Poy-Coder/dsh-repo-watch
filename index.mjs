@@ -268,6 +268,16 @@ async function pollOnce(ctx, config) {
   const now = Date.now()
   const candidates = []
   const failures = []
+  const commentCache = new Map()
+  // One comments lookup per thread per poll, shared by the notification and
+  // repo-scan paths. `undefined` is cached too so a failed lookup is not retried
+  // in the same poll.
+  const newestHumanComment = async (thread) => {
+    if (commentCache.has(thread.key)) return commentCache.get(thread.key)
+    const found = await lastHumanComment(token, thread, {})
+    commentCache.set(thread.key, found)
+    return found
+  }
 
   let repos = Array.isArray(config?.repos) ? config.repos.filter(Boolean) : []
   if (repos.length === 0) {
@@ -302,7 +312,7 @@ async function pollOnce(ctx, config) {
     let spokeAt = 0
     const reason = String(notification.reason ?? '')
     if (reason === 'author' || reason === 'comment') {
-      const last = await lastHumanComment(token, thread, {})
+      const last = await newestHumanComment(thread)
       actor = String(last?.author ?? '')
       snippet = String(last?.text ?? '')
       spokeAt = Number(last?.at ?? 0)
@@ -325,14 +335,31 @@ async function pollOnce(ctx, config) {
     for (const issue of result.items) {
       const thread = threadOf(issue?.url)
       if (!thread) continue
-      const verdict = judgeRepoItem({ issue, me: runtime.me })
+      const author = String(issue?.user?.login ?? '')
+      const created = Date.parse(issue?.created_at ?? '') || 0
+      const updated = Date.parse(issue?.updated_at ?? '') || 0
+      let actor = author
+      let snippet = excerptOf(issue?.body ?? '')
+      let spokeAt = created
+      // `updated_at` moves when *we* comment, label or edit too. Only the newest
+      // human comment says who actually spoke last; otherwise our own reply left
+      // the original author/body looking like a fresh report from them.
+      if (author !== runtime.me && updated > created) {
+        const last = await newestHumanComment(thread)
+        if (last?.author) {
+          actor = last.author
+          snippet = last.text
+          spokeAt = Number(last.at) || spokeAt
+        }
+      }
+      // Own-created issues deliberately stay on the notification path above;
+      // this repo-scan rule only ever demotes the *external author* case.
+      const verdict = judgeRepoItem({ issue, me: runtime.me, lastActor: author === runtime.me ? '' : actor })
       candidates.push({
-        key: thread.key, thread, actor: String(issue?.user?.login ?? ''), verdict,
-        snippet: excerptOf(issue?.body ?? ''),
-        spokeAt: Date.parse(issue?.created_at ?? '') || 0,
+        key: thread.key, thread, actor, verdict, snippet, spokeAt,
         title: String(issue?.title ?? ''),
         url: String(issue?.html_url ?? ''),
-        lastActivityAt: Date.parse(issue?.updated_at ?? '') || now,
+        lastActivityAt: spokeAt || updated || now,
       })
     }
   }

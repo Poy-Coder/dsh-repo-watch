@@ -146,6 +146,12 @@
 
 结案有三条路径：你标 done、仓库内的 issue 被关闭（`closedLookbackHours` 回扫）、别人仓库里你提的 thread 被关闭或合并（`recheckForeignThreads` 复核）。
 
+### 自己的回复不会把自己叫醒（0.5.9）
+
+GitHub 的 issue `updated_at` 在我们自己评论、打标签或编辑时也会刷新。仓库扫描现在会读取该 thread 最新一条人类评论：**最后发言的是自己**，就不再把它当外部新活动（`i-spoke-last`），不会把已确认的线程重新推出来；只有标签/编辑变化、没有更新的人类发言时，活动时间也不会前进。
+
+这只排除“自己发的评论”，不会关掉“自己开的 issue/PR”：别人回复你提的 thread 时，通知路径仍按 `someone-replied-to-my-thread` 提醒，照样进入「需要你回复」。
+
 ## 诊断日志
 
 `~/.dsh/repo-watch.log`，JSONL，超过 2 MB 轮转。记录 `push/sent`、`push/skipped`（带原因）、`settled-by-closure`、`settled-elsewhere`。「为什么没收到推送」「为什么这条还挂着」都能从这里回答。

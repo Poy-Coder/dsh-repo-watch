@@ -33,6 +33,7 @@ DSH 宿主插件（不是 bundle 补丁），后台轮询 GitHub，只在“有�
 11. **仓库列表会重新发现，但只增不减**：`repos` 为空时按 `reposRefreshMinutes`（默认 60，0=只在启动时发现一次）重新拉 `/user/repos` 并合并新仓库；归档/删除的仓库不会自动移出，要精确控制就显式写 `repos`。
 
 12. **工具发现与推送结果要同时认 DSH 0.2 和 0.3**：0.3 的 `ToolRegistry` 没有 `definitions()`，列表用 `getAll()`；`tools.execute()` 的结果是 `{callId, result}`，失败看 `result.isError`。只认旧 API 会让 `pushTargetName()` 返回空、`repo_watch_status` 显示「没有 *_send_message 工具」而永不推送（2026-12-15 真实事故，0.5.8 修复）。
+13. **自己评论不算新活动，但自己提的 issue 不能关（0.5.9）**：仓库扫描按 `updated_at` 拉，但我们评论/编辑/打标签都会刷新它。对作者不是我的 open issue，要用 `lastHumanComment()` 的实际最新人类发言判 `lastActor`；最后是我 → `i-spoke-last`，不 pending；没有人类评论时 `lastActivityAt` 用 `created_at` 而不是 `updated_at`，避免标签/编辑 bump 重开 done。**不要因此过滤作者是我或 `reason: author` 的通知**：自己开的 issue/PR 仍走通知路径（P1），别人回复时 `lastActor=them` 必须继续 pending。repo scan 的自己 issue 仍只判 `mine`，不要新增第二条路径导致同 thread 重复入队。真实事故：2027-01-01 统一回复 Trellis #5/#7 后，扫描把旧作者和旧正文当成新报告又推了一遍；回归在 `test/self-comment.test.mjs`。
 ## 怎么改才安全
 
 - 纯逻辑写进 `lib/`，用 `node --test` 覆盖；`index.mjs` 只做编排。
@@ -42,7 +43,7 @@ DSH 宿主插件（不是 bundle 补丁），后台轮询 GitHub，只在“有�
 ## 测试
 
 ```
-node --test test/triage.test.mjs test/message.test.mjs test/insight.test.mjs test/log.test.mjs test/foreign.test.mjs
+node --test test/triage.test.mjs test/message.test.mjs test/insight.test.mjs test/log.test.mjs test/foreign.test.mjs test/self-comment.test.mjs
 ```
 
 ## 发布

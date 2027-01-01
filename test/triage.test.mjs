@@ -76,6 +76,26 @@ test('an external issue in my repo needs a look, my own does not', () => {
   assert.equal(judgeRepoItem({ issue: { state: 'open', user: { login: 'them' }, pull_request: {} }, me: 'me' }).reason, 'external-pr')
 })
 
+test('my own reply on an external issue is not new activity from them', () => {
+  const issue = { state: 'open', user: { login: 'them' } }
+  const verdict = judgeRepoItem({ issue, me: 'me', lastActor: 'me' })
+  assert.equal(verdict.pending, false, 'our reply bumps updated_at but must not re-open the issue')
+  assert.equal(verdict.reason, 'i-spoke-last')
+  assert.equal(judgeRepoItem({ issue, me: 'me', lastActor: 'them' }).pending, true,
+    'a real reply from someone else is still waiting on us')
+  assert.equal(judgeRepoItem({ issue, me: 'me', lastActor: 'dependabot[bot]' }).pending, false)
+})
+
+test('own-created issues stay on the notification path', () => {
+  // Repo scan still classifies our own issue as mine; notifications are what
+  // surface replies on threads we opened. The self-comment fix must not disable
+  // that: someone else replying to my own issue is still waiting on me.
+  const notification = { unread: true, reason: 'author' }
+  assert.equal(judgeNotification({ notification, me: 'me', lastActor: 'them' }).pending, true)
+  assert.equal(judgeNotification({ notification, me: 'me', lastActor: 'them' }).reason, 'someone-replied-to-my-thread')
+  assert.equal(judgeRepoItem({ issue: { state: 'open', user: { login: 'me' } }, me: 'me' }).reason, 'mine')
+})
+
 test('announce only when a thread enters pending or reopens after done', () => {
   assert.equal(shouldNotify({ previous: undefined, pending: true }), true)
   assert.equal(shouldNotify({ previous: 'pending', pending: true }), false, 'still pending is not news')
